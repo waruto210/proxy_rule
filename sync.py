@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate portable proxy profiles with SubConverter-Extended and sync a Gist."""
+"""Generate a Clash profile with SubConverter-Extended and sync it to a Gist."""
 
 import argparse
 import base64
@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parent
 API = "https://api.github.com"
 UPSTREAM = "Aethersailor/SubConverter-Extended"
 DOCKER_IMAGE = "ghcr.io/aethersailor/subconverter-extended:latest"
-OUTPUTS = {"quanx": "quantumult-x.conf", "surge": "surge.conf", "clash": "clash.yaml"}
+CLASH_FILENAME = "clash.yaml"
+CLASH_NODE_LIST = "clash-nodes.yaml"
 ARCHITECTURES = {
     "x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64",
     "armv7l": "armv7", "armv7": "armv7",
@@ -118,7 +119,6 @@ def load_settings(path):
     return (
         get("SUBSCRIPTION_URL", "subscription", "url"),
         get("SUBSCRIPTION_USER_AGENT", "subscription", "user_agent", "clash.meta"),
-        get("SURGE_VERSION", "surge", "version", "5"),
         get("GIST_ID", "gist", "id"),
         get("GIST_TOKEN", "gist", "token"),
     )
@@ -175,53 +175,44 @@ def run_linux(base):
     return subprocess.run(command, cwd=portable, env=converter_env(), capture_output=True, timeout=240)
 
 
-def generate(base, subscription, surge_version, run_converter):
+def generate(base, subscription, run_converter):
     resources = base / "base"
     resources.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / "config/base/nodes.ini", resources / "nodes.ini")
     shutil.copyfile(ROOT / "config/pref.ini", base / "pref.ini")
-    shutil.copyfile(ROOT / "default.ini", resources / "default.ini")
-    for template in (ROOT / "config/base").iterdir():
-        shutil.copyfile(template, resources / template.name)
     job = (ROOT / "config/generate.ini").read_text(encoding="utf-8")
     # Inline the downloaded subscription so the converter emits nodes, not an airport URL.
     data_uri = "data:text/plain;base64," + base64.b64encode(subscription).decode()
-    job = job.replace("@SUBSCRIPTION@", data_uri).replace("@SURGE_VERSION@", surge_version)
+    job = job.replace("@SUBSCRIPTION@", data_uri)
     (base / "generate.ini").write_text(job, encoding="utf-8")
-    print("正在生成 Quantumult X、Surge 和 Clash 配置…", flush=True)
+    print("正在转换 Clash 节点…", flush=True)
     result = run_converter(base)
-    log = result.stderr.decode("utf-8", errors="replace")
     if result.returncode:
         raise SyncError(f"SubConverter-Extended 转换失败（退出码 {result.returncode}）")
-    if "获取规则集失败或规则集为空" in log:
-        raise SyncError("有规则集下载失败或为空，请检查 default.ini 的规则源和网络")
-    configs = {}
-    for target, name in OUTPUTS.items():
-        path = base / name
-        if not path.is_file() or not path.stat().st_size:
-            raise SyncError(f"未生成 {name}，请检查订阅内容和协议兼容性")
-        content = path.read_text(encoding="utf-8-sig")
-        if target == "clash":
-            has_nodes = re.search(r"^proxies:\s*\n[ \t]*- ", content, re.MULTILINE)
-        else:
-            has_nodes = re.search(rf"TARGET_NODE_GENERATION target={target} .*\bemitted=[1-9]\d*", log)
-        if not has_nodes:
-            raise SyncError(f"{name} 没有可用节点，请检查协议兼容性")
-        configs[name] = content
-    return configs
+    path = base / CLASH_NODE_LIST
+    if not path.is_file() or not path.stat().st_size:
+        raise SyncError("未生成 Clash 节点列表，请检查订阅内容和协议兼容性")
+    nodes = path.read_text(encoding="utf-8-sig").rstrip()
+    if not re.match(r"proxies:[ \t]*\n[ \t]*- ", nodes):
+        raise SyncError("Clash 节点列表没有可用节点，请检查协议兼容性")
+    # Node-list mode emits a YAML mapping with a single top-level key, proxies.
+    if any(line and not line.startswith((" ", "\t", "- ")) for line in nodes.split("\n")[1:]):
+        raise SyncError("转换器返回的 Clash 节点列表包含意外的配置项")
+    template = (ROOT / "config/base/proxy-rule-clash.yml").read_text(encoding="utf-8").rstrip()
+    return f"{template}\n\n{nodes}\n"
 
 
-def save_local(configs):
+def save_local(content):
     output = ROOT / "dist"
     output.mkdir(mode=0o700, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
-        for name, content in configs.items():
-            (Path(temp) / name).write_text(content, encoding="utf-8")
-        for name in configs:
-            (Path(temp) / name).replace(output / name)
+        path = Path(temp) / CLASH_FILENAME
+        path.write_text(content, encoding="utf-8")
+        path.replace(output / CLASH_FILENAME)
 
 
-def sync_gist(configs, gist_id, token):
-    files = {name: {"content": content} for name, content in configs.items()}
+def sync_gist(content, gist_id, token):
+    files = {CLASH_FILENAME: {"content": content}}
     if gist_id:
         path = f"/gists/{gist_id}"
         current = github_json(path, "读取 Gist", token=token)
@@ -230,19 +221,18 @@ def sync_gist(configs, gist_id, token):
         gist = github_json(path, "更新 Gist", token=token, method="PATCH", payload={"files": files})
     else:
         gist = github_json("/gists", "创建 Gist", token=token, method="POST",
-                           payload={"public": False, "description": "Proxy client configurations", "files": files})
+                           payload={"public": False, "description": "Clash configuration", "files": files})
     gist_id = gist["id"]
     owner = gist["owner"]["login"]
     print(f"Gist ID = {gist_id}", flush=True)
-    for name in configs:
-        print(f"{name}  https://gist.githubusercontent.com/{owner}/{gist_id}/raw/{name}")
+    print(f"{CLASH_FILENAME}  https://gist.githubusercontent.com/{owner}/{gist_id}/raw/{CLASH_FILENAME}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--settings", type=Path, default=ROOT / "sync.local.ini", help="本地配置文件路径")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--local-only", action="store_true", help="只生成 dist/，不访问 Gist API")
+    mode.add_argument("--local-only", action="store_true", help=f"只生成 dist/{CLASH_FILENAME}，不访问 Gist API")
     mode.add_argument("--create-gist", action="store_true", help="首次发布，创建一个 secret Gist")
     args = parser.parse_args()
     os.umask(0o077)
@@ -253,12 +243,10 @@ def main():
             raise SyncError("需要带 Docker 的 macOS，或 amd64、arm64、armv7 Linux")
         if use_docker and not shutil.which("docker"):
             raise SyncError("找不到 docker，请安装并启动 Docker Desktop")
-        url, agent, version, gist_id, token = load_settings(args.settings)
+        url, agent, gist_id, token = load_settings(args.settings)
         parsed = urlsplit(url)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             raise SyncError("请在 sync.local.ini 或 SUBSCRIPTION_URL 中设置 HTTP(S) 订阅地址")
-        if not re.fullmatch(r"[1-9][0-9]{0,2}", version):
-            raise SyncError("Surge 主版本应为正整数，例如 5")
         if not args.local_only:
             if not token:
                 raise SyncError("请配置 GIST_TOKEN 或 [gist] token，或使用 --local-only")
@@ -275,14 +263,14 @@ def main():
             work = Path(temp)
             if use_docker:
                 pull_docker_image()
-                configs = generate(work / "job", subscription, version, run_docker)
+                content = generate(work / "job", subscription, run_docker)
             else:
                 portable = download_release(work, arch)
-                configs = generate(portable / "base", subscription, version, run_linux)
-        save_local(configs)
-        print("已生成 dist/ 下的三个配置文件。", flush=True)
+                content = generate(portable / "base", subscription, run_linux)
+        save_local(content)
+        print(f"已生成 dist/{CLASH_FILENAME}。", flush=True)
         if not args.local_only:
-            sync_gist(configs, gist_id, token)
+            sync_gist(content, gist_id, token)
     except SyncError as exc:
         parser.exit(1, f"错误：{exc}\n")
     except subprocess.TimeoutExpired:

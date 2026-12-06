@@ -1,7 +1,334 @@
-mixed-port: 7890
+port: 7890
+socks-port: 7891
 allow-lan: false
-mode: rule
-log-level: info
-proxies: []
-proxy-groups: []
-rules: []
+mode: Rule
+ipv6: true
+log-level: error
+unified-delay: true
+tcp-concurrent: true
+external-controller: 127.0.0.1:9091
+dns:
+  enable: true
+  ipv6: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - "*.lan"
+    - "*.local"
+    - localhost.ptlogin2.qq.com
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  proxy-server-nameserver:
+    - https://doh.pub/dns-query
+    - https://dns.alidns.com/dns-query
+    - 119.29.29.29
+    - tls://8.8.4.4:853
+  nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+    - 1.1.1.1
+    - 8.8.8.8
+  fallback:
+    - https://1.1.1.1/dns-query
+    - https://8.8.8.8/dns-query
+    - https://dns.google/dns-query
+  fallback-filter:
+    geoip: false
+    ipcidr:
+      - 240.0.0.0/4
+
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies:
+      - "🇭🇰 香港节点"
+      - "🇨🇳 台湾节点"
+      - "🇸🇬 狮城节点"
+      - "🇯🇵 日本节点"
+      - "🇺🇲 美国节点"
+      - "🇰🇷 韩国节点"
+      - "🚀 手动切换"
+      - "DIRECT"
+
+  - name: "🚀 手动切换"
+    type: select
+    include-all-proxies: true
+
+  - name: "📲 电报消息"
+    type: select
+    proxies:
+      - "🚀 节点选择"
+      - "🇸🇬 狮城节点"
+      - "🇭🇰 香港节点"
+      - "🇨🇳 台湾节点"
+      - "🇯🇵 日本节点"
+      - "🇺🇲 美国节点"
+      - "🇰🇷 韩国节点"
+      - "🚀 手动切换"
+      - "DIRECT"
+
+  - name: "💬 Ai平台"
+    type: select
+    proxies:
+      - "🇺🇲 美国节点"
+      - "🚀 节点选择"
+      - "🇸🇬 狮城节点"
+      - "🇭🇰 香港节点"
+      - "🇨🇳 台湾节点"
+      - "🇯🇵 日本节点"
+      - "🇰🇷 韩国节点"
+      - "🚀 手动切换"
+      - "DIRECT"
+
+  - name: "GitHub"
+    type: select
+    proxies:
+      - "🇺🇲 美国节点"
+      - "🚀 节点选择"
+      - "🇸🇬 狮城节点"
+      - "🇭🇰 香港节点"
+      - "🇨🇳 台湾节点"
+      - "🇯🇵 日本节点"
+      - "🇰🇷 韩国节点"
+      - "🚀 手动切换"
+      - "DIRECT"
+
+  - name: "📹 油管视频"
+    type: select
+    proxies:
+      - "🚀 节点选择"
+      - "🇸🇬 狮城节点"
+      - "🇭🇰 香港节点"
+      - "🇨🇳 台湾节点"
+      - "🇯🇵 日本节点"
+      - "🇺🇲 美国节点"
+      - "🇰🇷 韩国节点"
+      - "🚀 手动切换"
+      - "DIRECT"
+
+  - name: "🎥 奈飞视频"
+    type: select
+    proxies:
+      - "🚀 节点选择"
+      - "🎥 奈飞节点"
+      - "🇸🇬 狮城节点"
+      - "🇭🇰 香港节点"
+      - "🇨🇳 台湾节点"
+      - "🇯🇵 日本节点"
+      - "🇺🇲 美国节点"
+      - "🇰🇷 韩国节点"
+      - "🚀 手动切换"
+      - "DIRECT"
+
+  - name: "📺 哔哩哔哩"
+    type: select
+    proxies:
+      - "🎯 全球直连"
+      - "🇨🇳 台湾节点"
+      - "🇭🇰 香港节点"
+
+  - name: "Ⓜ️ 微软服务"
+    type: select
+    proxies:
+      - "DIRECT"
+      - "🚀 节点选择"
+      - "🇺🇲 美国节点"
+      - "🇭🇰 香港节点"
+      - "🇨🇳 台湾节点"
+      - "🇸🇬 狮城节点"
+      - "🇯🇵 日本节点"
+      - "🇰🇷 韩国节点"
+      - "🚀 手动切换"
+
+  - name: "🍎 苹果服务"
+    type: select
+    proxies:
+      - "DIRECT"
+      - "🚀 节点选择"
+      - "🇺🇲 美国节点"
+      - "🇭🇰 香港节点"
+      - "🇨🇳 台湾节点"
+      - "🇸🇬 狮城节点"
+      - "🇯🇵 日本节点"
+      - "🇰🇷 韩国节点"
+      - "🚀 手动切换"
+
+  - name: "🎮 游戏平台"
+    type: select
+    proxies:
+      - "DIRECT"
+      - "🚀 节点选择"
+      - "🇺🇲 美国节点"
+      - "🇭🇰 香港节点"
+      - "🇨🇳 台湾节点"
+      - "🇸🇬 狮城节点"
+      - "🇯🇵 日本节点"
+      - "🇰🇷 韩国节点"
+      - "🚀 手动切换"
+
+  - name: "🎯 全球直连"
+    type: select
+    proxies:
+      - "DIRECT"
+      - "🚀 节点选择"
+
+  - name: "🐟 漏网之鱼"
+    type: select
+    proxies:
+      - "🚀 节点选择"
+      - "DIRECT"
+      - "🇭🇰 香港节点"
+      - "🇨🇳 台湾节点"
+      - "🇸🇬 狮城节点"
+      - "🇯🇵 日本节点"
+      - "🇺🇲 美国节点"
+      - "🇰🇷 韩国节点"
+      - "🚀 手动切换"
+
+  - name: "🇭🇰 香港节点"
+    type: select
+    include-all-proxies: true
+    filter: "(港|HK|hk|Hong Kong|HongKong|hongkong)"
+    empty-fallback: DIRECT
+
+  - name: "🇯🇵 日本节点"
+    type: select
+    include-all-proxies: true
+    filter: "(日本|川日|东京|大阪|泉日|埼玉|沪日|深日|JP|Japan)"
+    empty-fallback: DIRECT
+
+  - name: "🇺🇲 美国节点"
+    type: select
+    include-all-proxies: true
+    filter: "(美|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥|US|United States|Next)"
+    empty-fallback: DIRECT
+
+  - name: "🇸🇬 狮城节点"
+    type: select
+    include-all-proxies: true
+    filter: "(新加坡|坡|狮城|SG|Singapore)"
+    empty-fallback: DIRECT
+
+  - name: "🇨🇳 台湾节点"
+    type: select
+    include-all-proxies: true
+    filter: "(台|新北|彰化|TW|Taiwan)"
+    empty-fallback: DIRECT
+
+  - name: "🇰🇷 韩国节点"
+    type: select
+    include-all-proxies: true
+    filter: "(KR|Korea|KOR|首尔|韩|韓)"
+    empty-fallback: DIRECT
+
+  - name: "🎥 奈飞节点"
+    type: select
+    include-all-proxies: true
+    filter: "(NF|奈飞|解锁|Netflix|NETFLIX|Media)"
+    empty-fallback: DIRECT
+
+rule-providers:
+  LocalAreaNetwork:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/LocalAreaNetwork.list
+    path: ./rule-providers/LocalAreaNetwork.list
+    interval: 604800
+
+  AI:
+    type: http
+    behavior: classical
+    format: yaml
+    url: https://yfamilys.com/rule/ai-global.rule
+    interval: 604800
+
+  Microsoft:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/Microsoft.list
+    path: ./rule-providers/Microsoft.list
+    interval: 604800
+
+  Apple:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/Apple.list
+    path: ./rule-providers/Apple.list
+    interval: 604800
+
+  Telegram:
+    type: http
+    behavior: classical
+    format: text
+    url: https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/Telegram.list
+    path: ./rule-providers/Telegram.list
+    interval: 604800
+
+  Github:
+    type: http
+    behavior: classical
+    format: yaml
+    url: https://yfamilys.com/rule/GitHub.rule
+    interval: 604800
+
+  Steam:
+    type: http
+    behavior: classical
+    format: yaml
+    url: https://yfamilys.com/rule/Steam.rule
+    interval: 604800
+
+  YouTube:
+    type: http
+    behavior: classical
+    format: yaml
+    url: https://yfamilys.com/rule/YouTube.rule
+    interval: 604800
+
+  Netflix:
+    type: http
+    behavior: classical
+    format: yaml
+    url: https://yfamilys.com/rule/Netflix.rule
+    interval: 604800
+
+  Bilibili:
+    type: http
+    behavior: classical
+    format: yaml
+    url: https://yfamilys.com/rule/BiliBili.rule
+    interval: 604800
+
+  Proxylist:
+    type: http
+    behavior: classical
+    format: yaml
+    url: https://yfamilys.com/rule/Global.rule
+    interval: 604800
+
+  China:
+    type: http
+    behavior: classical
+    format: yaml
+    url: https://yfamilys.com/rule/China.rule
+    interval: 604800
+
+rules:
+  - "RULE-SET,LocalAreaNetwork,🎯 全球直连"
+  - "RULE-SET,Microsoft,Ⓜ️ 微软服务"
+  - "RULE-SET,Apple,🍎 苹果服务"
+  - "RULE-SET,Telegram,📲 电报消息"
+  - "RULE-SET,AI,💬 Ai平台"
+  - "RULE-SET,Github,GitHub"
+  - "RULE-SET,Steam,🎮 游戏平台"
+  - "RULE-SET,YouTube,📹 油管视频"
+  - "RULE-SET,Netflix,🎥 奈飞视频"
+  - "RULE-SET,Bilibili,📺 哔哩哔哩"
+  - "RULE-SET,Proxylist,🚀 节点选择"
+  - "RULE-SET,China,🎯 全球直连"
+  - "GEOIP,CN,🎯 全球直连"
+  - "MATCH,🐟 漏网之鱼"
