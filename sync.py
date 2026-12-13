@@ -116,9 +116,32 @@ def load_settings(path):
     def get(env, section, key, default=""):
         return os.getenv(env, settings.get(section, key, fallback=default)).strip()
 
+    subscriptions = {}
+    url = get("SUBSCRIPTION_URL", "subscription", "url")
+    agent = get("SUBSCRIPTION_USER_AGENT", "subscription", "user_agent", "clash.meta")
+    if url:
+        subscriptions[CLASH_FILENAME] = (url, agent)
+    for section in settings.sections():
+        if not section.startswith("subscription:"):
+            continue
+        name = section.removeprefix("subscription:")
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name):
+            raise SyncError("机场名称仅支持 1 到 64 位英文字母、数字、下划线和短横线")
+        filename = f"clash-{name.lower()}.yaml"
+        if filename in subscriptions:
+            raise SyncError(f"机场名称重复：{name}（忽略大小写）")
+        subscriptions[filename] = (
+            settings.get(section, "url", fallback="").strip(),
+            settings.get(section, "user_agent", fallback="clash.meta").strip(),
+        )
+    if not subscriptions:
+        raise SyncError("请设置 [subscription]、[subscription:名称] 或 SUBSCRIPTION_URL")
+    for filename, (url, _) in subscriptions.items():
+        parsed = urlsplit(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise SyncError(f"{filename} 需要有效的 HTTP(S) 订阅地址")
     return (
-        get("SUBSCRIPTION_URL", "subscription", "url"),
-        get("SUBSCRIPTION_USER_AGENT", "subscription", "user_agent", "clash.meta"),
+        subscriptions,
         get("GIST_ID", "gist", "id"),
         get("GIST_TOKEN", "gist", "token"),
     )
@@ -186,10 +209,11 @@ def generate(base, subscription, run_converter):
     job = job.replace("@SUBSCRIPTION@", data_uri)
     (base / "generate.ini").write_text(job, encoding="utf-8")
     print("正在转换 Clash 节点…", flush=True)
+    path = base / CLASH_NODE_LIST
+    path.unlink(missing_ok=True)  # Never reuse the previous subscription’s nodes.
     result = run_converter(base)
     if result.returncode:
         raise SyncError(f"SubConverter-Extended 转换失败（退出码 {result.returncode}）")
-    path = base / CLASH_NODE_LIST
     if not path.is_file() or not path.stat().st_size:
         raise SyncError("未生成 Clash 节点列表，请检查订阅内容和协议兼容性")
     nodes = path.read_text(encoding="utf-8-sig").rstrip()
@@ -202,17 +226,18 @@ def generate(base, subscription, run_converter):
     return f"{template}\n\n{nodes}\n"
 
 
-def save_local(content):
+def save_local(profiles):
     output = ROOT / "dist"
     output.mkdir(mode=0o700, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
-        path = Path(temp) / CLASH_FILENAME
-        path.write_text(content, encoding="utf-8")
-        path.replace(output / CLASH_FILENAME)
+        for filename, content in profiles.items():
+            (Path(temp) / filename).write_text(content, encoding="utf-8")
+        for filename in profiles:
+            (Path(temp) / filename).replace(output / filename)
 
 
-def sync_gist(content, gist_id, token):
-    files = {CLASH_FILENAME: {"content": content}}
+def sync_gist(profiles, gist_id, token):
+    files = {name: {"content": content} for name, content in profiles.items()}
     if gist_id:
         path = f"/gists/{gist_id}"
         current = github_json(path, "读取 Gist", token=token)
@@ -225,14 +250,15 @@ def sync_gist(content, gist_id, token):
     gist_id = gist["id"]
     owner = gist["owner"]["login"]
     print(f"Gist ID = {gist_id}", flush=True)
-    print(f"{CLASH_FILENAME}  https://gist.githubusercontent.com/{owner}/{gist_id}/raw/{CLASH_FILENAME}")
+    for filename in files:
+        print(f"{filename}  https://gist.githubusercontent.com/{owner}/{gist_id}/raw/{filename}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--settings", type=Path, default=ROOT / "sync.local.ini", help="本地配置文件路径")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--local-only", action="store_true", help=f"只生成 dist/{CLASH_FILENAME}，不访问 Gist API")
+    mode.add_argument("--local-only", action="store_true", help="只生成 dist/ 下的配置文件，不访问 Gist API")
     mode.add_argument("--create-gist", action="store_true", help="首次发布，创建一个 secret Gist")
     args = parser.parse_args()
     os.umask(0o077)
@@ -243,10 +269,7 @@ def main():
             raise SyncError("需要带 Docker 的 macOS，或 amd64、arm64、armv7 Linux")
         if use_docker and not shutil.which("docker"):
             raise SyncError("找不到 docker，请安装并启动 Docker Desktop")
-        url, agent, gist_id, token = load_settings(args.settings)
-        parsed = urlsplit(url)
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-            raise SyncError("请在 sync.local.ini 或 SUBSCRIPTION_URL 中设置 HTTP(S) 订阅地址")
+        subscriptions, gist_id, token = load_settings(args.settings)
         if not args.local_only:
             if not token:
                 raise SyncError("请配置 GIST_TOKEN 或 [gist] token，或使用 --local-only")
@@ -254,23 +277,32 @@ def main():
                 raise SyncError("已配置 Gist ID，直接运行脚本即可更新")
             if not args.create_gist and not re.fullmatch(r"[0-9a-fA-F]{1,64}", gist_id):
                 raise SyncError("请配置有效的 Gist ID，首次创建请使用 --create-gist")
-        subscription = request(Request(url, headers={"User-Agent": agent}), "读取机场订阅",
-                               limit=8 * 1024 * 1024)
-        if not subscription.strip() or subscription.lstrip().startswith(b"<"):
-            raise SyncError("机场返回了空内容或网页，请检查订阅地址和 User-Agent")
+        profiles = {}
         # On macOS /private/tmp is shared by default with Docker Desktop.
         with tempfile.TemporaryDirectory(prefix="proxy-rule-", dir="/tmp" if use_docker else None) as temp:
             work = Path(temp)
-            if use_docker:
-                pull_docker_image()
-                content = generate(work / "job", subscription, run_docker)
-            else:
-                portable = download_release(work, arch)
-                content = generate(portable / "base", subscription, run_linux)
-        save_local(content)
-        print(f"已生成 dist/{CLASH_FILENAME}。", flush=True)
+            base = None
+            for filename, (url, agent) in subscriptions.items():
+                print(f"正在处理 {filename}…", flush=True)
+                try:
+                    subscription = request(Request(url, headers={"User-Agent": agent}), "读取机场订阅",
+                                           limit=8 * 1024 * 1024)
+                    if not subscription.strip() or subscription.lstrip().startswith(b"<"):
+                        raise SyncError("机场返回了空内容或网页，请检查订阅地址和 User-Agent")
+                    if base is None:
+                        if use_docker:
+                            pull_docker_image()
+                            base = work / "job"
+                        else:
+                            base = download_release(work, arch) / "base"
+                    profiles[filename] = generate(base, subscription, run_docker if use_docker else run_linux)
+                except SyncError as exc:
+                    raise SyncError(f"{filename}：{exc}") from exc
+        save_local(profiles)
+        for filename in profiles:
+            print(f"已生成 dist/{filename}。", flush=True)
         if not args.local_only:
-            sync_gist(content, gist_id, token)
+            sync_gist(profiles, gist_id, token)
     except SyncError as exc:
         parser.exit(1, f"错误：{exc}\n")
     except subprocess.TimeoutExpired:

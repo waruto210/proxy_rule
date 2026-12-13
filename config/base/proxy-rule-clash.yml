@@ -244,6 +244,13 @@ rule-providers:
     url: https://yfamilys.com/rule/ai-global.rule
     interval: 604800
 
+  Github:
+    type: http
+    behavior: classical
+    format: yaml
+    url: https://yfamilys.com/rule/GitHub.rule
+    interval: 604800
+
   Microsoft:
     type: http
     behavior: classical
@@ -266,13 +273,6 @@ rule-providers:
     format: text
     url: https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/Telegram.list
     path: ./rule-providers/Telegram.list
-    interval: 604800
-
-  Github:
-    type: http
-    behavior: classical
-    format: yaml
-    url: https://yfamilys.com/rule/GitHub.rule
     interval: 604800
 
   Steam:
@@ -303,18 +303,27 @@ rule-providers:
     url: https://yfamilys.com/rule/BiliBili.rule
     interval: 604800
 
-  Proxylist:
-    type: http
-    behavior: classical
-    format: yaml
-    url: https://yfamilys.com/rule/Global.rule
-    interval: 604800
-
   China:
     type: http
     behavior: classical
     format: yaml
     url: https://yfamilys.com/rule/China.rule
+    interval: 604800
+
+  airport:
+    type: inline
+    behavior: classical
+    payload:
+      - "DOMAIN,is.domainforsub.work"
+      - "DOMAIN,ssr.wtf"
+      - "DOMAIN-KEYWORD,xindongli"
+      - "IP-CIDR,122.248.197.171/32"
+
+  Proxylist:
+    type: http
+    behavior: classical
+    format: yaml
+    url: https://yfamilys.com/rule/Global.rule
     interval: 604800
 
 rules:
@@ -328,6 +337,7 @@ rules:
   - "RULE-SET,YouTube,📹 油管视频"
   - "RULE-SET,Netflix,🎥 奈飞视频"
   - "RULE-SET,Bilibili,📺 哔哩哔哩"
+  - "RULE-SET,airport,🚀 节点选择,no-resolve"
   - "RULE-SET,Proxylist,🚀 节点选择"
   - "RULE-SET,China,🎯 全球直连"
   - "GEOIP,CN,🎯 全球直连"

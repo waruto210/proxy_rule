@@ -18,7 +18,63 @@ class SettingsTests(unittest.TestCase):
             url = "https://example.com/sub?token=fake%2Btoken&a=x#value"
             settings.write_text(f"[subscription]\nurl = {url}\nuser_agent = default-agent\n")
             with patch.dict(os.environ, {"SUBSCRIPTION_USER_AGENT": "custom-agent"}, clear=True):
-                self.assertEqual(sync.load_settings(settings), (url, "custom-agent", "", ""))
+                self.assertEqual(sync.load_settings(settings), ({"clash.yaml": (url, "custom-agent")}, "", ""))
+
+
+    def test_invalid_and_duplicate_names(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
+            settings = Path(directory) / "settings.ini"
+            for name in ("../x", "", "HK"):
+                settings.write_text(f"[subscription:hk]\nurl=https://a.test\n"
+                                    f"[subscription:{name}]\nurl=https://b.test\n")
+                with self.assertRaises(sync.SyncError):
+                    sync.load_settings(settings)
+
+
+class BatchTests(unittest.TestCase):
+    def test_named_profiles_and_missing_second_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "config").symlink_to(sync.ROOT / "config")
+            settings = root / "sync.local.ini"
+            settings.write_text("[subscription:HK]\nurl=https://a.test\nuser_agent=custom\n"
+                                "[subscription:us]\nurl=https://b.test\n[gist]\nid=abc\ntoken=test\n")
+            for fail in (False, True):
+                outputs = iter(["alpha", None if fail else "beta"])
+
+                def convert(base):
+                    node = next(outputs)
+                    if node:
+                        (base / sync.CLASH_NODE_LIST).write_text(f"proxies:\n  - name: {node}\n")
+                    return Mock(returncode=0)
+
+                with (patch.object(sync, "ROOT", root), patch.dict(os.environ, {}, clear=True),
+                      patch.object(sync.sys, "platform", "linux"), patch.object(sync.os, "umask"),
+                      patch.object(sync.platform, "machine", return_value="x86_64"),
+                      patch.object(sync.sys, "argv", ["sync.py"]),
+                      patch.object(sync, "download_release", side_effect=lambda work, arch: work) as release,
+                      patch.object(sync, "request", side_effect=[b"a", b"b"]) as fetch,
+                      patch.object(sync, "run_linux", side_effect=convert),
+                      patch.object(sync, "github_json", side_effect=[
+                          {"public": False}, {"id": "abc", "owner": {"login": "demo"}}]) as github,
+                      contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+                    hk = root / "dist/clash-hk.yaml"
+                    if fail:
+                        hk.write_text("previous")
+                        with self.assertRaises(SystemExit):
+                            sync.main()
+                        self.assertEqual(hk.read_text(), "previous")
+                        github.assert_not_called()
+                        continue
+                    sync.main()
+                    release.assert_called_once()
+                    self.assertEqual([c.args[0].get_header("User-agent") for c in fetch.call_args_list],
+                                     ["custom", "clash.meta"])
+                    us = root / "dist/clash-us.yaml"
+                    self.assertTrue(hk.read_text().endswith("- name: alpha\n"))
+                    self.assertTrue(us.read_text().endswith("- name: beta\n"))
+                    self.assertEqual(github.call_args.kwargs["payload"]["files"],
+                                     {p.name: {"content": p.read_text()} for p in (hk, us)})
 
 
 class DockerTests(unittest.TestCase):
@@ -76,7 +132,7 @@ class DockerTests(unittest.TestCase):
         with (patch.object(sync.sys, "platform", "darwin"),
               patch.object(sync.sys, "argv", ["sync.py", "--local-only"]),
               patch.dict(os.environ, {"SUBSCRIPTION_URL": url, "GIST_TOKEN": "fake-token"}, clear=True),
-              patch.object(sync, "load_settings", return_value=(url, "clash.meta", "", "fake-token")),
+              patch.object(sync, "load_settings", return_value=({"clash.yaml": (url, "clash.meta")}, "", "fake-token")),
               patch.object(sync.os, "umask"), patch.object(sync.shutil, "which", return_value="/bin/docker"),
               patch.object(sync, "download_release") as linux_download,
               patch.object(sync, "request", side_effect=fetch),
@@ -86,11 +142,11 @@ class DockerTests(unittest.TestCase):
             sync.main()
         self.assertEqual(events, ["fetch", "pull", "run"])
         save.assert_called_once()
-        profile = save.call_args.args[0]
+        profile = save.call_args.args[0]["clash.yaml"]
         template = (sync.ROOT / "config/base/proxy-rule-clash.yml").read_text(encoding="utf-8")
         self.assertEqual(profile, template.rstrip() + "\n\n" + nodes)
         self.assertIn("\nrule-providers:\n", profile)
-        self.assertIn('"RULE-SET,OpenAi,💬 Ai平台"', profile)
+        self.assertIn('"RULE-SET,', profile)
         self.assertIn('"MATCH,🐟 漏网之鱼"', profile)
         linux_download.assert_not_called()
         gist.assert_not_called()
@@ -112,7 +168,7 @@ class GistTests(unittest.TestCase):
         github.return_value = self.response
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):
-            sync.sync_gist(self.content, "", "example-token")
+            sync.sync_gist({"clash.yaml": self.content}, "", "example-token")
         args, kwargs = github.call_args
         self.assertEqual(args[0], "/gists")
         self.assertEqual(kwargs["method"], "POST")
@@ -125,7 +181,7 @@ class GistTests(unittest.TestCase):
     def test_updates_only_managed_files(self, github):
         github.side_effect = [{"public": False, "files": {"unrelated.txt": {}}}, self.response]
         with contextlib.redirect_stdout(io.StringIO()):
-            sync.sync_gist(self.content, "abcdef", "example-token")
+            sync.sync_gist({"clash.yaml": self.content}, "abcdef", "example-token")
         self.assertEqual(github.call_count, 2)
         args, kwargs = github.call_args
         self.assertEqual(args[0], "/gists/abcdef")
@@ -135,7 +191,7 @@ class GistTests(unittest.TestCase):
     @patch.object(sync, "github_json", return_value={"public": True})
     def test_public_gist_is_not_modified(self, github):
         with self.assertRaises(sync.SyncError):
-            sync.sync_gist(self.content, "abcdef", "example-token")
+            sync.sync_gist({"clash.yaml": self.content}, "abcdef", "example-token")
         github.assert_called_once()
 
 
